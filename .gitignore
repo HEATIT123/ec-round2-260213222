@@ -1,0 +1,33 @@
+# 编译产物
+build/
+
+# 编译中间文件
+*.o
+*.obj
+*.d
+*.elf
+*.bin
+*.hex
+*.map
+*.su
+
+# 编辑器 / IDE
+.vscode/
+.idea/
+*.swp
+*~
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# CMake / 构建产物
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+
+# 调试临时文件
+*.log
+*.txt.bak
+_dl/
