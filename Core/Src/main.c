@@ -86,7 +86,7 @@
   *       help         显示帮助
   * 0 = 关闭，恢复单轴轮流测试
   */
-#define APP_TUNE_MODE       1
+#define APP_TUNE_MODE       0
 
 #define APP_KEY_DEBUG     0
 

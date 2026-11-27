@@ -47,11 +47,10 @@ typedef struct
 /** 通道映射表（顺序即通道号） */
 static const pwm_ch_map_t s_map[BSP_PWM_CH_COUNT] =
 {
-    { TIM2, 0u, GPIOA, 0u },   /* CH0 -> PA0  TIM2_CH1 */
-    { TIM3, 0u, GPIOA, 6u },   /* CH1 -> PA6  TIM3_CH1 */
-    { TIM3, 1u, GPIOA, 7u },   /* CH2 -> PA7  TIM3_CH2 */
-    { TIM3, 2u, GPIOB, 0u },   /* CH3 -> PB0  TIM3_CH3 */
-    { TIM3, 3u, GPIOB, 1u }    /* CH4 -> PB1  TIM3_CH4（腕部转向） */
+    { TIM2, 0u, GPIOA, 0u },   /* CH0 -> PA0  TIM2_CH1   夹爪 */
+    { TIM3, 0u, GPIOA, 6u },   /* CH1 -> PA6  TIM3_CH1   小臂（肘） */
+    { TIM3, 1u, GPIOA, 7u },   /* CH2 -> PA7  TIM3_CH2   大臂（肩） */
+    { TIM3, 2u, GPIOB, 0u }    /* CH3 -> PB0  TIM3_CH3   底座旋转 */
 };
 
 /* -------------------------------------------------------------------------- */
@@ -64,11 +63,10 @@ static uint16_t s_pulse_us[BSP_PWM_CH_COUNT];
 /** 各通道标定参数（默认线性 -90~+90 度 -> 500~2500us） */
 static bsp_pwm_cal_t s_cal[BSP_PWM_CH_COUNT] =
 {
-    { BSP_PWM_PULSE_MIN_US, BSP_PWM_PULSE_MAX_US, BSP_PWM_ANGLE_MIN_D10, BSP_PWM_ANGLE_MAX_D10 },
-    { BSP_PWM_PULSE_MIN_US, BSP_PWM_PULSE_MAX_US, BSP_PWM_ANGLE_MIN_D10, BSP_PWM_ANGLE_MAX_D10 },
-    { BSP_PWM_PULSE_MIN_US, BSP_PWM_PULSE_MAX_US, BSP_PWM_ANGLE_MIN_D10, BSP_PWM_ANGLE_MAX_D10 },
-    { BSP_PWM_PULSE_MIN_US, BSP_PWM_PULSE_MAX_US, BSP_PWM_ANGLE_MIN_D10, BSP_PWM_ANGLE_MAX_D10 },
-    { BSP_PWM_PULSE_MIN_US, BSP_PWM_PULSE_MAX_US, BSP_PWM_ANGLE_MIN_D10, BSP_PWM_ANGLE_MAX_D10 }
+    { BSP_PWM_PULSE_MIN_US, BSP_PWM_PULSE_MAX_US, BSP_PWM_ANGLE_MIN_D10, BSP_PWM_ANGLE_MAX_D10 },  /* CH0 夹爪 */
+    { BSP_PWM_PULSE_MIN_US, BSP_PWM_PULSE_MAX_US, BSP_PWM_ANGLE_MIN_D10, BSP_PWM_ANGLE_MAX_D10 },  /* CH1 小臂 */
+    { BSP_PWM_PULSE_MIN_US, BSP_PWM_PULSE_MAX_US, BSP_PWM_ANGLE_MIN_D10, BSP_PWM_ANGLE_MAX_D10 },  /* CH2 大臂 */
+    { BSP_PWM_PULSE_MIN_US, BSP_PWM_PULSE_MAX_US, BSP_PWM_ANGLE_MIN_D10, BSP_PWM_ANGLE_MAX_D10 }   /* CH3 底座 */
 };
 
 /* -------------------------------------------------------------------------- */

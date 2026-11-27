@@ -1,7 +1,7 @@
 /**
   ******************************************************************************
   * @file    bsp_pwm.h
-  * @brief   5 通道 50Hz 舵机 PWM 驱动（TIM2 CH1 + TIM3 CH1~CH4）
+  * @brief   4 通道 50Hz 舵机 PWM 驱动（TIM2_CH1 + TIM3_CH1~CH3）
   *
   * 对应考核 T1：>=4 路独立 50Hz PWM，脉宽 500~2500us，步进 <= 2us
   *
@@ -18,8 +18,8 @@
 extern "C" {
 #endif
 
-/** 通道数量（机械臂 5 个舵机：底座/肩/肘/夹爪 + 腕部转向） */
-#define BSP_PWM_CH_COUNT      5u
+/** 通道数量（标准四自由度：底座 / 大臂 / 小臂 / 夹爪） */
+#define BSP_PWM_CH_COUNT      4u
 
 /** PWM 频率（舵机标准 50Hz） */
 #define BSP_PWM_FREQ_HZ       50u
