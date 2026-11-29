@@ -31,3 +31,7 @@ compile_commands.json
 *.log
 *.txt.bak
 _dl/
+
+# Python 缓存
+__pycache__/
+*.pyc

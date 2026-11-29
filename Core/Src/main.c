@@ -421,10 +421,7 @@ int main(void)
   }
 #endif
 
-  /* ---- T1 演示：角度 -> 脉宽线性映射 ----
-   * 4 个关节分别设到 -45.0 / 0.0 / +45.0 / +90.0 度，
-   * 默认标定下应输出 1000 / 1500 / 2000 / 2500us。
-   */
+  /* ---- 自检完成后四关节回中位并保持 ---- */
   (void)app_arm_set_angle(APP_ARM_JOINT_GRIPPER, 0);
   (void)app_arm_set_angle(APP_ARM_JOINT_FOREARM, 0);
   (void)app_arm_set_angle(APP_ARM_JOINT_UPPER,   0);
