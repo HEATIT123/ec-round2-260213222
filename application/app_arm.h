@@ -123,6 +123,20 @@ void app_arm_clear_flags(void);
   */
 uint8_t app_arm_is_homed(void);
 
+/**
+  * @brief 软限位自检（T3 验收用）
+  *
+  * 对每个关节分别下发「超上限」和「超下限」的目标角，检查：
+  *   1. app_arm_set_angle() 返回了钳位标志
+  *   2. 实际角度被钳位在软限位边界
+  *   3. 底层输出的脉宽不超过标定的安全范围
+  *
+  * @return 0 表示全部通过；否则为失败关节的位图（bit n = 关节 n 失败）
+  *
+  * @note 调用后各关节会回到零位
+  */
+uint8_t app_arm_selftest(void);
+
 #ifdef __cplusplus
 }
 #endif

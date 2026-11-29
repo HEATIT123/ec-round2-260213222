@@ -21,10 +21,10 @@
   */
 static app_arm_limit_t s_limit[APP_ARM_JOINT_COUNT] =
 {
-    { 0, -900,  900, 1, 0 },   /* CH0 夹爪：无重力负载，不需补偿 */
-    { 0, -300,  600, 1, 0 },   /* CH1 小臂：承重关节，行程先保守 */
-    { 0, -300,  600, 1, 0 },   /* CH2 大臂：承重关节 */
-    { 0, -900,  900, 1, 0 }    /* CH3 底座：水平旋转，无重力影响 */
+    { 0, -850,    0, 1, 0 },   /* CH0 夹爪：实测 500~1500us，留 50us 余量 */
+    { 0, -850,  850, 1, 0 },   /* CH1 小臂：实测 500~2500us 全行程 */
+    { 0, -495,  495, 1, 0 },   /* CH2 大臂：实测 900~2100us，留 50us 余量 */
+    { 0, -850,  850, 1, 0 }    /* CH3 底座：实测 500~2500us 全行程 */
 };
 
 /** 各关节当前逻辑角度（0.1 度） */
@@ -220,4 +220,90 @@ void app_arm_clear_flags(void)
 uint8_t app_arm_is_homed(void)
 {
     return s_homed;
+}
+
+
+/* -------------------------------------------------------------------------- */
+/* 演示用延时                                                                 */
+/* -------------------------------------------------------------------------- */
+
+/**
+  * @brief 自检时每个测试点的停留时间（毫秒）
+  *
+  * 0 = 快速自检（不可见，仅验证逻辑）
+  * >0 = 演示模式，每个钳位测试点停留指定时间，肉眼可见
+  *
+  * 72MHz 下约 7300 次空转 ≈ 1ms
+  */
+#define APP_T3_SELFTEST_DWELL_MS   400u
+
+/**
+  * @brief 粗略毫秒延时（纯空转，不依赖 SysTick）
+  */
+static void arm_wait_ms(uint32_t ms)
+{
+    volatile uint32_t n = ms * 7300u;
+
+    while (n > 0u)
+    {
+        __asm volatile ("nop");
+        n--;
+    }
+}
+
+uint8_t app_arm_selftest(void)
+{
+    uint8_t  fail = 0u;
+    uint8_t  j;
+    const int16_t over = 200;   /* 故意超出软限位 20.0 度 */
+
+    for (j = 0u; j < APP_ARM_JOINT_COUNT; j++)
+    {
+        const app_arm_limit_t *lim = &s_limit[j];
+        uint8_t  c_hi;
+        uint8_t  c_lo;
+        int16_t  a_hi;
+        int16_t  a_lo;
+        uint16_t p_hi;
+        uint16_t p_lo;
+
+        /* ---- 测上限：下发 max + 20 度 ---- */
+        c_hi = app_arm_set_angle(j, (int16_t)(lim->max_d10 + over));
+        a_hi = app_arm_get_angle(j);
+        p_hi = bsp_pwm_get_pulse_us(j);
+        arm_wait_ms(APP_T3_SELFTEST_DWELL_MS);
+
+        /* ---- 测下限：下发 min - 20 度 ---- */
+        c_lo = app_arm_set_angle(j, (int16_t)(lim->min_d10 - over));
+        a_lo = app_arm_get_angle(j);
+        p_lo = bsp_pwm_get_pulse_us(j);
+        arm_wait_ms(APP_T3_SELFTEST_DWELL_MS);
+
+        /* ---- 本关节测完，先回中位，再看下一个关节 ---- */
+        (void)app_arm_set_angle(j, lim->zero_d10);
+        arm_wait_ms(APP_T3_SELFTEST_DWELL_MS);
+
+
+        /* 判据：钳位标志置位 + 角度被限制在边界 */
+        if ((c_hi == 0u) || (c_lo == 0u))         { fail |= (uint8_t)(1u << j); }
+        if (a_hi != lim->max_d10)                 { fail |= (uint8_t)(1u << j); }
+        if (a_lo != lim->min_d10)                 { fail |= (uint8_t)(1u << j); }
+        if ((p_hi < 500u) || (p_hi > 2500u))      { fail |= (uint8_t)(1u << j); }
+        if ((p_lo < 500u) || (p_lo > 2500u))      { fail |= (uint8_t)(1u << j); }
+
+
+    }
+
+    /* 恢复零位 */
+    for (j = 0u; j < APP_ARM_JOINT_COUNT; j++)
+    {
+        (void)app_arm_set_angle(j, s_limit[j].zero_d10);
+    }
+
+    arm_wait_ms(APP_T3_SELFTEST_DWELL_MS);
+
+    /* 清掉自检造成的钳位标志（自检不算运行期故障） */
+    s_clamp_flags = 0u;
+
+    return fail;
 }

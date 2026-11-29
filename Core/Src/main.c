@@ -55,7 +55,7 @@
   *     用于直观确认 PWM 输出与舵机是否工作。
   * 0 = 只闪 LED，不动舵机。
   */
-#define APP_SERVO_SWEEP   1
+#define APP_SERVO_SWEEP   0
 
 /**
   * @brief 按键引脚诊断模式
@@ -88,6 +88,9 @@
   * 0 = 关闭，恢复单轴轮流测试
   */
 #define APP_TUNE_MODE       0
+
+/* T3 软限位自检：1 = 上电后自动测试钳位并串口打印结果 */
+#define APP_T3_SELFTEST      1
 
 #define APP_KEY_DEBUG     0
 
@@ -399,6 +402,25 @@ int main(void)
   /* ---- T3：上电自动回零（输出各关节零位脉宽）---- */
   app_arm_init();
 
+#if (APP_T3_SELFTEST != 0)
+  /* ---- T3 自检：验证软限位钳位与状态位 ---- */
+  {
+    uint8_t t3_fail = app_arm_selftest();
+#if (APP_ENABLE_UART != 0)
+    if (t3_fail == 0u)
+    {
+      bsp_uart_puts("[T3] limit selftest PASS\r\n");
+    }
+    else
+    {
+      bsp_uart_puts("[T3] limit selftest FAIL mask=0x");
+      bsp_uart_put_u32(t3_fail);
+      bsp_uart_puts("\r\n");
+    }
+#endif
+  }
+#endif
+
   /* ---- T1 演示：角度 -> 脉宽线性映射 ----
    * 4 个关节分别设到 -45.0 / 0.0 / +45.0 / +90.0 度，
    * 默认标定下应输出 1000 / 1500 / 2000 / 2500us。
@@ -430,12 +452,10 @@ int main(void)
 
     /* USER CODE BEGIN 3 */
 #if (APP_TUNE_MODE != 0)
-    /* ---- 串口调参模式：等待命令，不自动动作 ---- */
+    /* ---- 串口调参模式：高频率轮询，避免 115200 下 RX 溢出丢字符 ---- */
     tune_poll();
-    for (volatile uint32_t i = 0u; i < 2000u; i++)
-    {
-      __asm volatile ("nop");
-    }
+    tune_poll();
+    tune_poll();
 #elif (APP_KEY_DEBUG != 0)
     /* ---- 按键引脚诊断：PA4 电平直接映射到 LED ----
      * PA4 = 低 -> LED 常亮；PA4 = 高 -> LED 熄灭。
