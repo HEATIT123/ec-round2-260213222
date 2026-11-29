@@ -29,8 +29,8 @@ extern "C" {
 #define BSP_PWM_PULSE_MAX_US  2500u
 
 /** 角度上下限（单位 0.1 度，用于整数运算） */
-#define BSP_PWM_ANGLE_MIN_D10 (-900)
-#define BSP_PWM_ANGLE_MAX_D10 (900)
+#define BSP_PWM_ANGLE_MIN_D10 (0)
+#define BSP_PWM_ANGLE_MAX_D10 (1800)
 
 /**
   * @brief 单通道标定参数
