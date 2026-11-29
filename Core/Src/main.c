@@ -28,6 +28,8 @@
 #include "bsp_pwm.h"
 #include "app_selftest.h"
 #include "app_arm.h"
+#include "app_proto.h"
+#include "bsp_usb_cdc.h"
 #include <stdio.h>
 /* USER CODE END Includes */
 
@@ -89,8 +91,11 @@
   */
 #define APP_TUNE_MODE       0
 
-/* T3 软限位自检：1 = 上电后自动测试钳位并串口打印结果 */
-#define APP_T3_SELFTEST      1
+/* T3 软限位自检
+ *   0 = 上电只回零，然后静止（日常开发用）
+ *   1 = 上电依次测试四关节钳位并串口打印 PASS/FAIL（答辩/演示用）
+ */
+#define APP_T3_SELFTEST      0
 
 #define APP_KEY_DEBUG     0
 
@@ -421,6 +426,10 @@ int main(void)
   }
 #endif
 
+  /* ---- T5a：USB CDC + 协议层 ---- */
+  bsp_usb_cdc_init();
+  app_proto_init();
+
   /* ---- 自检完成后四关节回中位并保持 ---- */
   (void)app_arm_set_angle(APP_ARM_JOINT_GRIPPER, 0);
   (void)app_arm_set_angle(APP_ARM_JOINT_FOREARM, 0);
@@ -448,6 +457,9 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    /* ---- T5a：协议层轮询（周期上报 0x10、超时检查）---- */
+    app_proto_poll();
+
 #if (APP_TUNE_MODE != 0)
     /* ---- 串口调参模式：高频率轮询，避免 115200 下 RX 溢出丢字符 ---- */
     tune_poll();
@@ -592,14 +604,17 @@ int main(void)
       }
     }
 #else
-    /* ---- 装配模式：LED 1Hz 闪烁，舵机保持中位不动 ---- */
-    /* 约 550ms 软件延时 @ 72MHz */
-    for (volatile uint32_t i = 0u; i < 4000000u; i++)
+    /* ---- 空闲：LED 1Hz 闪烁（非阻塞，不影响协议轮询）---- */
     {
-      __asm volatile ("nop");
-    }
+      static uint32_t s_led_tick = 0u;
+      uint32_t        now_tick   = HAL_GetTick();
 
-    bsp_led_toggle();
+      if ((uint32_t)(now_tick - s_led_tick) >= 500u)
+      {
+        s_led_tick = now_tick;
+        bsp_led_toggle();
+      }
+    }
 #endif
 
     /* ---- T0：按键反馈（按下后 LED 常亮约 1 秒，肉眼可辨） ---- */

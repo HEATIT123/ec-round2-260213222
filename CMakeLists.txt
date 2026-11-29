@@ -53,6 +53,9 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # ---- 应用层 ----
     application/app_selftest.c
 application/app_arm.c
+bsp/bsp_usb_cdc.c
+application/app_proto.c
+application/protocol.c
 )
 
 # Add include paths
@@ -82,3 +85,14 @@ target_link_libraries(${CMAKE_PROJECT_NAME}
 
     # Add user defined libraries
 )
+
+# CubeMX 生成的 USB 代码存在未使用参数，属模板代码，
+# 单文件关闭该警告，保证整体 -Wall -Wextra 零警告。
+set(CUBEMX_USB_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/USB_DEVICE/App/usbd_cdc_if.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/USB_DEVICE/App/usbd_desc.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/USB_DEVICE/App/usb_device.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/USB_DEVICE/Target/usbd_conf.c
+)
+set_source_files_properties(${CUBEMX_USB_SOURCES}
+    PROPERTIES COMPILE_OPTIONS "-Wno-unused-parameter")
