@@ -52,6 +52,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
 
     # ---- 应用层 ----
     application/app_selftest.c
+application/app_arm.c
 )
 
 # Add include paths

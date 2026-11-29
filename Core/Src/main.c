@@ -27,6 +27,7 @@
 #include "bsp_key.h"
 #include "bsp_pwm.h"
 #include "app_selftest.h"
+#include "app_arm.h"
 #include <stdio.h>
 /* USER CODE END Includes */
 
@@ -395,14 +396,17 @@ int main(void)
   bsp_pwm_init();
   app_progress(4u);
 
+  /* ---- T3：上电自动回零（输出各关节零位脉宽）---- */
+  app_arm_init();
+
   /* ---- T1 演示：角度 -> 脉宽线性映射 ----
    * 4 个关节分别设到 -45.0 / 0.0 / +45.0 / +90.0 度，
    * 默认标定下应输出 1000 / 1500 / 2000 / 2500us。
    */
-  bsp_pwm_set_angle_d10(0u, -450);
-  bsp_pwm_set_angle_d10(1u, 0);
-  bsp_pwm_set_angle_d10(2u, 450);
-  bsp_pwm_set_angle_d10(3u, 900);
+  (void)app_arm_set_angle(APP_ARM_JOINT_GRIPPER, 0);
+  (void)app_arm_set_angle(APP_ARM_JOINT_FOREARM, 0);
+  (void)app_arm_set_angle(APP_ARM_JOINT_UPPER,   0);
+  (void)app_arm_set_angle(APP_ARM_JOINT_BASE,    0);
 
 #if (APP_ENABLE_UART != 0)
   bsp_uart_puts("[PWM] ch0=");
@@ -510,7 +514,7 @@ int main(void)
 
       /* 切换计时：约 1.1ms/次，5400 次约 6 秒 */
       s_active_tick++;
-      if (s_active_tick >= 5400u)
+      if (s_active_tick >= 730u)
       {
         s_active_tick = 0u;
         s_active_ch   = (uint8_t)((s_active_ch + 1u) % BSP_PWM_CH_COUNT);
@@ -527,11 +531,11 @@ int main(void)
       {
         if (ch == s_active_ch)
         {
-          bsp_pwm_set_angle_d10(ch, s_sweep_angle_d10);
+          (void)app_arm_set_angle(ch, s_sweep_angle_d10);
         }
         else
         {
-          bsp_pwm_set_angle_d10(ch, 0);
+          (void)app_arm_set_angle(ch, 0);
         }
       }
     }
@@ -549,8 +553,8 @@ int main(void)
       s_sweep_dir = 1;
     }
 
-    /* 约 1.1ms 软件延时 @ 72MHz（原按 8MHz 写，实际快 9 倍） */
-    for (volatile uint32_t i = 0u; i < 8000u; i++)
+    /* 约 8.2ms 软件延时 @ 72MHz：0.5°/8.2ms ≈ 61°/s，降低惯性避免舵机被拽离目标角 */
+    for (volatile uint32_t i = 0u; i < 60000u; i++)
     {
       __asm volatile ("nop");
     }
@@ -571,19 +575,14 @@ int main(void)
       }
     }
 #else
-    /* ---- T0：LED 1Hz 闪烁 ----
-     * 诊断版：不依赖 HAL_GetTick()（SysTick），改用纯软件空转延时。
-     */
-    if (s_led_manual == 0u)
+    /* ---- 装配模式：LED 1Hz 闪烁，舵机保持中位不动 ---- */
+    /* 约 550ms 软件延时 @ 72MHz */
+    for (volatile uint32_t i = 0u; i < 4000000u; i++)
     {
-      /* 约 500ms @ 8MHz 的软件延时（粗略，仅用于诊断） */
-      for (volatile uint32_t i = 0u; i < 400000u; i++)
-      {
-        __asm volatile ("nop");
-      }
-
-      bsp_led_toggle();
+      __asm volatile ("nop");
     }
+
+    bsp_led_toggle();
 #endif
 
     /* ---- T0：按键反馈（按下后 LED 常亮约 1 秒，肉眼可辨） ---- */
