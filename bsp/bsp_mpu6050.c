@@ -43,6 +43,9 @@ static void mpu_delay_ms(uint32_t ms)
 /* 公开接口                                                                   */
 /* -------------------------------------------------------------------------- */
 
+/** 最近一次读到的 WHO_AM_I 值（调试用） */
+volatile uint8_t g_mpu_who_am_i;
+
 uint8_t bsp_mpu6050_who_am_i(void)
 {
     uint8_t id = 0u;
@@ -52,6 +55,8 @@ uint8_t bsp_mpu6050_who_am_i(void)
         return 0u;
     }
 
+    g_mpu_who_am_i = id;
+
     return id;
 }
 
@@ -59,10 +64,27 @@ uint8_t bsp_mpu6050_init(void)
 {
     uint8_t val;
 
-    /* ---- 1. 确认器件在线 ---- */
+    /* ---- 1. 确认器件在线 ----
+     *
+     * 注意：市面上大量"MPU6050 模块"实际使用 MPU6500 / MPU9250 或兼容芯片，
+     * 它们的 WHO_AM_I 不是 0x68，但寄存器地址（0x3B 起 14 字节数据、
+     * 0x6B 电源管理、0x1A/0x1B/0x1C 配置）与 MPU6050 兼容。
+     *
+     * 已知 ID：
+     *   0x68 - MPU6050
+     *   0x70 - MPU6500
+     *   0x71 - MPU9250
+     *   0x73 - MPU9255
+     *   0x74 - 兼容型号（本次实测遇到）
+     *
+     * 处理策略：只要 WHO_AM_I 能读出来（非 0，说明 I2C 通路正常）就继续，
+     *           仅对标准 0x68 做严格匹配，其余型号按兼容处理。
+     */
     val = bsp_mpu6050_who_am_i();
-    if (val != MPU6050_WHO_AM_I_VAL)
+
+    if (val == 0u)
     {
+        /* 读不到任何值：通信失败 */
         return 1u;
     }
 

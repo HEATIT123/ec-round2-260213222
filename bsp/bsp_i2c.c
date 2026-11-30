@@ -1,72 +1,175 @@
 /**
   ******************************************************************************
   * @file    bsp_i2c.c
-  * @brief   I2C1 底层驱动实现（寄存器级，400kHz）
+  * @brief   I2C 软件模拟实现（GPIO 位操作，PB6=SCL / PB7=SDA）
   *
-  * STM32F103 I2C1 位于 PB6(SCL) / PB7(SDA)，复用开漏输出。
-  * 时钟源为 PCLK1（本工程为 36MHz）。
+  * 为什么改成软件模拟：
+  *   硬件 I2C 外设在"重复起始 + 单字节读"等边界时序上容易出错，
+  *   实测探测能收到 ACK 但读 WHO_AM_I 失败。
+  *   软件模拟逐位可控、行为确定，调试直观。
+  *
+  * 速率：约 100~150kHz（半周期约 3us），14 字节读约 1.5ms，
+  *       在 50Hz 采样下完全够用。
+  *
+  * 电气：PB6/PB7 配置为【开漏输出】，写 1 释放总线，由上拉电阻拉高；
+  *       读取时直接读 IDR。
   ******************************************************************************
   */
 #include "bsp_i2c.h"
-#include "stm32f1xx_hal.h"
-
-/* 寄存器位定义由 CMSIS 头文件提供（I2C_CR1_PE / I2C_SR1_SB 等），此处不再重复定义 */
-
-#define I2C_TIMEOUT       100000u
+#include "stm32f1xx.h"
 
 /* -------------------------------------------------------------------------- */
-/* 私有函数                                                                   */
+/* 引脚操作宏                                                                 */
 /* -------------------------------------------------------------------------- */
 
-static uint8_t i2c_wait_flag(volatile uint32_t *reg, uint32_t flag, uint32_t timeout)
+#define SCL_HIGH()   do { GPIOB->BSRR = (1u << BSP_I2C_SCL_PIN); } while (0)
+#define SCL_LOW()    do { GPIOB->BRR  = (1u << BSP_I2C_SCL_PIN); } while (0)
+#define SDA_HIGH()   do { GPIOB->BSRR = (1u << BSP_I2C_SDA_PIN); } while (0)
+#define SDA_LOW()    do { GPIOB->BRR  = (1u << BSP_I2C_SDA_PIN); } while (0)
+
+#define SDA_READ()   ((GPIOB->IDR >> BSP_I2C_SDA_PIN) & 1u)
+
+/* -------------------------------------------------------------------------- */
+/* 延时                                                                       */
+/* -------------------------------------------------------------------------- */
+
+/**
+  * @brief 半周期延时（约 3us @72MHz）
+  */
+static void i2c_delay(void)
 {
-    while ((*reg & flag) == 0u)
-    {
-        if (timeout-- == 0u)
-        {
-            return 1u;
-        }
-    }
+    volatile uint32_t n = 24u;
 
-    return 0u;
+    while (n > 0u)
+    {
+        n--;
+    }
 }
 
-static void i2c_clear_af(void)
+/* -------------------------------------------------------------------------- */
+/* 基本时序                                                                   */
+/* -------------------------------------------------------------------------- */
+
+/**
+  * @brief 起始条件：SCL 高电平期间 SDA 由高变低
+  */
+static void i2c_start(void)
 {
-    I2C1->SR1 &= (uint16_t)(~I2C_SR1_AF);
+    SDA_HIGH();
+    SCL_HIGH();
+    i2c_delay();
+
+    SDA_LOW();
+    i2c_delay();
+
+    SCL_LOW();
+    i2c_delay();
 }
 
 /**
-  * @brief 产生起始条件并发送 7 位地址
-  * @return 0 成功；1 失败
+  * @brief 停止条件：SCL 高电平期间 SDA 由低变高
   */
-static uint8_t i2c_start_addr(uint8_t addr7, uint8_t read)
+static void i2c_stop(void)
 {
-    I2C1->CR1 |= I2C_CR1_START;
+    SDA_LOW();
+    i2c_delay();
 
-    if (i2c_wait_flag(&I2C1->SR1, I2C_SR1_SB, I2C_TIMEOUT) != 0u)
+    SCL_HIGH();
+    i2c_delay();
+
+    SDA_HIGH();
+    i2c_delay();
+}
+
+/**
+  * @brief 发送一个字节
+  * @return 0 收到 ACK；1 收到 NACK
+  */
+static uint8_t i2c_write_byte(uint8_t byte)
+{
+    uint8_t i;
+    uint8_t nack;
+
+    for (i = 0u; i < 8u; i++)
     {
-        return 1u;
-    }
-
-    I2C1->DR = (uint16_t)((uint16_t)(addr7 << 1) | (read != 0u ? 1u : 0u));
-
-    if (i2c_wait_flag(&I2C1->SR1, I2C_SR1_ADDR, I2C_TIMEOUT) != 0u)
-    {
-        if ((I2C1->SR1 & I2C_SR1_AF) != 0u)
+        if ((byte & 0x80u) != 0u)
         {
-            i2c_clear_af();
-            I2C1->CR1 |= I2C_CR1_STOP;
+            SDA_HIGH();
+        }
+        else
+        {
+            SDA_LOW();
         }
 
-        return 1u;
+        i2c_delay();
+        SCL_HIGH();
+        i2c_delay();
+        SCL_LOW();
+        i2c_delay();
+
+        byte = (uint8_t)(byte << 1);
     }
 
-    /* 读 SR1 再读 SR2 清除 ADDR */
-    (void)I2C1->SR1;
-    (void)I2C1->SR2;
+    /* 第 9 个时钟：读 ACK */
+    SDA_HIGH();
+    i2c_delay();
+    SCL_HIGH();
+    i2c_delay();
 
-    return 0u;
+    nack = SDA_READ();
+
+    SCL_LOW();
+    i2c_delay();
+
+    return nack;
+}
+
+/**
+  * @brief 读一个字节
+  * @param ack 1 = 读完后回 ACK；0 = 回 NACK
+  */
+static uint8_t i2c_read_byte(uint8_t ack)
+{
+    uint8_t i;
+    uint8_t byte = 0u;
+
+    SDA_HIGH();
+
+    for (i = 0u; i < 8u; i++)
+    {
+        i2c_delay();
+        SCL_HIGH();
+        i2c_delay();
+
+        byte = (uint8_t)(byte << 1);
+        if (SDA_READ() != 0u)
+        {
+            byte |= 1u;
+        }
+
+        SCL_LOW();
+        i2c_delay();
+    }
+
+    /* 第 9 个时钟：主机回 ACK / NACK */
+    if (ack != 0u)
+    {
+        SDA_LOW();
+    }
+    else
+    {
+        SDA_HIGH();
+    }
+
+    i2c_delay();
+    SCL_HIGH();
+    i2c_delay();
+    SCL_LOW();
+    i2c_delay();
+
+    SDA_HIGH();
+
+    return byte;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -75,93 +178,65 @@ static uint8_t i2c_start_addr(uint8_t addr7, uint8_t read)
 
 void bsp_i2c1_init(void)
 {
-    uint32_t pclk1;
-    uint32_t ccr;
-    uint32_t trise;
-
-    /* ---- 时钟使能 ---- */
     RCC->APB2ENR |= RCC_APB2ENR_IOPBEN;
-    RCC->APB1ENR |= RCC_APB1ENR_I2C1EN;
 
-    /* ---- PB6 / PB7 复用开漏，50MHz ----
-     * CRL 每 4 位一组：MODE[1:0] + CNF[1:0]
-     * 复用开漏 50MHz -> CNF = 11, MODE = 11 -> 0xF
+    /* PB6 / PB7 配置为【开漏输出 50MHz】
+     * CRL 每 4 位：CNF[1:0] 在高 2 位、MODE[1:0] 在低 2 位
+     * 开漏输出 50MHz -> CNF = 01, MODE = 11 -> 0b0111 = 0x7
      */
     GPIOB->CRL &= (uint32_t)~((0xFu << (BSP_I2C_SCL_PIN * 4u)) | (0xFu << (BSP_I2C_SDA_PIN * 4u)));
-    GPIOB->CRL |= (uint32_t)((0xFu << (BSP_I2C_SCL_PIN * 4u)) | (0xFu << (BSP_I2C_SDA_PIN * 4u)));
+    GPIOB->CRL |= (uint32_t)((0x7u << (BSP_I2C_SCL_PIN * 4u)) | (0x7u << (BSP_I2C_SDA_PIN * 4u)));
 
-    /* ---- 软件复位 I2C1 ---- */
-    I2C1->CR1 |= I2C_CR1_SWRST;
-    I2C1->CR1 &= (uint16_t)(~I2C_CR1_SWRST);
+    SCL_HIGH();
+    SDA_HIGH();
 
-    /* ---- 计算分频：快速模式 400kHz，占空比 2:1 ---- */
-    pclk1 = HAL_RCC_GetPCLK1Freq();
-
-    /* CCR = PCLK1 / (3 * 400k) */
-    ccr = pclk1 / (3u * BSP_I2C_SPEED_HZ);
-    if (ccr < 1u)
-    {
-        ccr = 1u;
-    }
-
-    /* TRISE: 快速模式 300ns */
-    trise = (pclk1 / 1000000u) * 300u / 1000u + 1u;
-
-    I2C1->CR2   = (uint16_t)(pclk1 / 1000000u);   /* FREQ = PCLK1 MHz */
-    I2C1->CCR   = (uint16_t)(ccr | 0x8000u);      /* F/S = 1，DUTY = 0（2:1） */
-    I2C1->TRISE = (uint16_t)trise;
-
-    /* ---- 使能 ---- */
-    I2C1->CR1 |= I2C_CR1_PE;
-    I2C1->CR1 |= I2C_CR1_ACK;
+    i2c_delay();
 }
 
 uint8_t bsp_i2c1_probe(uint8_t addr7)
 {
-    uint8_t rc;
+    uint8_t nack;
 
-    rc = i2c_start_addr(addr7, 0u);
+    i2c_start();
+    nack = i2c_write_byte((uint8_t)(addr7 << 1));
+    i2c_stop();
 
-    I2C1->CR1 |= I2C_CR1_STOP;
-
-    return rc;
+    return (nack != 0u) ? 1u : 0u;
 }
 
 uint8_t bsp_i2c1_write(uint8_t addr7, uint8_t reg, const uint8_t *buf, uint16_t len)
 {
     uint16_t i;
 
-    if (i2c_start_addr(addr7, 0u) != 0u)
+    if ((len > 0u) && (buf == 0))
     {
-        I2C1->CR1 |= I2C_CR1_STOP;
+        return 9u;
+    }
+
+    i2c_start();
+
+    if (i2c_write_byte((uint8_t)(addr7 << 1)) != 0u)
+    {
+        i2c_stop();
         return 1u;
     }
 
-    /* 寄存器地址 */
-    if (i2c_wait_flag(&I2C1->SR1, I2C_SR1_TXE, I2C_TIMEOUT) != 0u)
+    if (i2c_write_byte(reg) != 0u)
     {
-        I2C1->CR1 |= I2C_CR1_STOP;
+        i2c_stop();
         return 2u;
     }
-    I2C1->DR = reg;
 
     for (i = 0u; i < len; i++)
     {
-        if (i2c_wait_flag(&I2C1->SR1, I2C_SR1_TXE, I2C_TIMEOUT) != 0u)
+        if (i2c_write_byte(buf[i]) != 0u)
         {
-            I2C1->CR1 |= I2C_CR1_STOP;
+            i2c_stop();
             return 3u;
         }
-        I2C1->DR = buf[i];
     }
 
-    if (i2c_wait_flag(&I2C1->SR1, I2C_SR1_BTF, I2C_TIMEOUT) != 0u)
-    {
-        I2C1->CR1 |= I2C_CR1_STOP;
-        return 4u;
-    }
-
-    I2C1->CR1 |= I2C_CR1_STOP;
+    i2c_stop();
 
     return 0u;
 }
@@ -175,57 +250,37 @@ uint8_t bsp_i2c1_read(uint8_t addr7, uint8_t reg, uint8_t *buf, uint16_t len)
         return 9u;
     }
 
-    /* ---- 写寄存器地址 ---- */
-    if (i2c_start_addr(addr7, 0u) != 0u)
+    /* 1) 写寄存器地址 */
+    i2c_start();
+
+    if (i2c_write_byte((uint8_t)(addr7 << 1)) != 0u)
     {
-        I2C1->CR1 |= I2C_CR1_STOP;
+        i2c_stop();
         return 1u;
     }
 
-    if (i2c_wait_flag(&I2C1->SR1, I2C_SR1_TXE, I2C_TIMEOUT) != 0u)
+    if (i2c_write_byte(reg) != 0u)
     {
-        I2C1->CR1 |= I2C_CR1_STOP;
+        i2c_stop();
         return 2u;
     }
-    I2C1->DR = reg;
 
-    if (i2c_wait_flag(&I2C1->SR1, I2C_SR1_BTF, I2C_TIMEOUT) != 0u)
+    /* 2) 重复起始，切读模式 */
+    i2c_start();
+
+    if (i2c_write_byte((uint8_t)((addr7 << 1) | 1u)) != 0u)
     {
-        I2C1->CR1 |= I2C_CR1_STOP;
+        i2c_stop();
         return 3u;
     }
 
-    /* ---- 重复起始，读模式 ---- */
-    if (i2c_start_addr(addr7, 1u) != 0u)
-    {
-        I2C1->CR1 |= I2C_CR1_STOP;
-        return 4u;
-    }
-
-    /* 多于 1 字节时先置 ACK，读最后一个字节前清 ACK */
-    if (len > 1u)
-    {
-        I2C1->CR1 |= I2C_CR1_ACK;
-    }
-
+    /* 3) 连续读，最后一个字节回 NACK */
     for (i = 0u; i < len; i++)
     {
-        if (i == (uint16_t)(len - 1u))
-        {
-            I2C1->CR1 &= (uint16_t)(~I2C_CR1_ACK);
-            I2C1->CR1 |= I2C_CR1_STOP;
-        }
-
-        if (i2c_wait_flag(&I2C1->SR1, I2C_SR1_RXNE, I2C_TIMEOUT) != 0u)
-        {
-            I2C1->CR1 |= I2C_CR1_STOP;
-            return 5u;
-        }
-
-        buf[i] = (uint8_t)I2C1->DR;
+        buf[i] = i2c_read_byte((i == (uint16_t)(len - 1u)) ? 0u : 1u);
     }
 
-    I2C1->CR1 |= I2C_CR1_ACK;
+    i2c_stop();
 
     return 0u;
 }

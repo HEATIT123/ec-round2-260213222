@@ -39,6 +39,12 @@ static uint16_t s_fail_count;
 /** 上次采样时刻 */
 static uint32_t s_last_tick;
 
+/* ---- 调试用（可从 RAM 直接读取） ---- */
+volatile uint8_t  g_att_dbg_probe;   /* probe 0x68 的返回：0=有应答 */
+volatile uint8_t  g_att_dbg_raw;     /* WHO_AM_I 读到的原始字节 */
+volatile uint8_t  g_att_dbg_rc;      /* bsp_i2c1_read 的返回码 */
+volatile uint8_t  g_att_dbg_init;    /* bsp_mpu6050_init 的返回码 */
+
 /* -------------------------------------------------------------------------- */
 /* 私有函数                                                                   */
 /* -------------------------------------------------------------------------- */
@@ -98,7 +104,16 @@ uint8_t app_attitude_init(void)
         }
     }
 
+    g_att_dbg_probe = bsp_i2c1_probe(0x68u);
+
+    {
+        uint8_t who = 0u;
+        g_att_dbg_rc = bsp_i2c1_read(0x68u, 0x75u, &who, 1u);
+        g_att_dbg_raw = who;
+    }
+
     rc = bsp_mpu6050_init();
+    g_att_dbg_init = rc;
 
     if (rc != 0u)
     {
