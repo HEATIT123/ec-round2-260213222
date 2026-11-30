@@ -22,10 +22,27 @@
 static app_arm_limit_t s_limit[APP_ARM_JOINT_COUNT] =
 {
     /* 角度约定与协议一致：0=500us，90=1500us，180=2500us（单位 0.1 度） */
-    {   0,     50,   900, -1, 0 },  /* CH0 夹爪：零位 0°=闭合(1500us)，90°=张开(500us) */
+    { 450,     50,   900, -1, 0 },  /* CH0 夹爪：0°=闭合(1500us)、90°=张开(500us)，zero 为映射中心 */
     { 900,     50,  1750, 1, 0 },   /* CH1 小臂：实测 550~2450us -> 4.5°~175.5° */
     { 900,    400,  1400, 1, 0 },   /* CH2 大臂：实测 950~2050us -> 40.5°~139.5° */
     { 900,     50,  1750, 1, 0 }    /* CH3 底座：实测 550~2450us -> 4.5°~175.5° */
+};
+
+/**
+  * @brief 上电回零角度（逻辑角，0.1 度）
+  *
+  * 与映射中心 zero_d10 区分：
+  *   zero_d10 决定「逻辑角 -> 物理角」的镜像中心
+  *   home_d10 决定上电时走到哪个姿态
+  *
+  * 夹爪 dir = -1，逻辑 0 度对应物理 90 度（1500us，闭合）
+  */
+static const int16_t s_home_d10[APP_ARM_JOINT_COUNT] =
+{
+    0,      /* CH0 夹爪：闭合 */
+    900,    /* CH1 小臂：竖直 */
+    900,    /* CH2 大臂：竖直 */
+    900     /* CH3 底座：朝前 */
 };
 
 /** 各关节当前逻辑角度（0.1 度） */
@@ -122,9 +139,9 @@ void app_arm_init(void)
 
     for (j = 0u; j < APP_ARM_JOINT_COUNT; j++)
     {
-        s_target_d10[j] = s_limit[j].zero_d10;
-        s_angle_d10[j]  = s_limit[j].zero_d10;
-        arm_output(j, s_limit[j].zero_d10);
+        s_target_d10[j] = s_home_d10[j];
+        s_angle_d10[j]  = s_home_d10[j];
+        arm_output(j, s_home_d10[j]);
     }
 
     s_status &= (uint8_t)(~APP_ARM_ST_HOMING);
@@ -298,7 +315,7 @@ uint8_t app_arm_selftest(void)
     /* 恢复零位 */
     for (j = 0u; j < APP_ARM_JOINT_COUNT; j++)
     {
-        (void)app_arm_set_angle(j, s_limit[j].zero_d10);
+        (void)app_arm_set_angle(j, s_home_d10[j]);
     }
 
     arm_wait_ms(APP_T3_SELFTEST_DWELL_MS);
