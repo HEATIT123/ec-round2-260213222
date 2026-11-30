@@ -448,12 +448,6 @@ int main(void)
 #endif
   }
 
-  /* ---- 自检完成后四关节回中位并保持 ---- */
-  (void)app_arm_set_angle(APP_ARM_JOINT_GRIPPER, 0);
-  (void)app_arm_set_angle(APP_ARM_JOINT_FOREARM, 0);
-  (void)app_arm_set_angle(APP_ARM_JOINT_UPPER,   0);
-  (void)app_arm_set_angle(APP_ARM_JOINT_BASE,    0);
-
 #if (APP_ENABLE_UART != 0)
   bsp_uart_puts("[PWM] ch0=");
   bsp_uart_put_u32(bsp_pwm_get_pulse_us(0u));
