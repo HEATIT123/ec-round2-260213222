@@ -1,0 +1,154 @@
+/**
+  ******************************************************************************
+  * @file    bsp_mpu6050.c
+  * @brief   MPU6050 驱动实现
+  ******************************************************************************
+  */
+#include "bsp_mpu6050.h"
+#include "bsp_i2c.h"
+
+/* -------------------------------------------------------------------------- */
+/* 寄存器地址                                                                 */
+/* -------------------------------------------------------------------------- */
+
+#define REG_SMPLRT_DIV     0x19u
+#define REG_CONFIG         0x1Au
+#define REG_GYRO_CONFIG    0x1Bu
+#define REG_ACCEL_CONFIG   0x1Cu
+#define REG_ACCEL_XOUT_H   0x3Bu
+#define REG_PWR_MGMT_1     0x6Bu
+#define REG_WHO_AM_I       0x75u
+
+/* -------------------------------------------------------------------------- */
+/* 公开接口                                                                   */
+/* -------------------------------------------------------------------------- */
+
+uint8_t bsp_mpu6050_who_am_i(void)
+{
+    uint8_t id = 0u;
+
+    if (bsp_i2c1_read(MPU6050_ADDR, REG_WHO_AM_I, &id, 1u) != 0u)
+    {
+        return 0u;
+    }
+
+    return id;
+}
+
+uint8_t bsp_mpu6050_init(void)
+{
+    uint8_t val;
+
+    /* ---- 1. 确认器件在线 ---- */
+    val = bsp_mpu6050_who_am_i();
+    if (val != MPU6050_WHO_AM_I_VAL)
+    {
+        return 1u;
+    }
+
+    /* ---- 2. 复位（PWR_MGMT_1 的 DEVICE_RESET 位）---- */
+    val = 0x80u;
+    if (bsp_i2c1_write(MPU6050_ADDR, REG_PWR_MGMT_1, &val, 1u) != 0u)
+    {
+        return 2u;
+    }
+
+    /* 复位需要时间，此处由调用者在外部延时，或依赖后续写入的超时重试 */
+
+    /* ---- 3. 唤醒并选择 PLL（陀螺 X 轴参考） ---- */
+    val = 0x01u;
+    if (bsp_i2c1_write(MPU6050_ADDR, REG_PWR_MGMT_1, &val, 1u) != 0u)
+    {
+        return 2u;
+    }
+
+    /* ---- 4. 采样率分频：1kHz / (1+4) = 200Hz ---- */
+    val = 0x04u;
+    if (bsp_i2c1_write(MPU6050_ADDR, REG_SMPLRT_DIV, &val, 1u) != 0u)
+    {
+        return 2u;
+    }
+
+    /* ---- 5. 数字低通滤波：DLPF_CFG = 3（约 44Hz） ---- */
+    val = 0x03u;
+    if (bsp_i2c1_write(MPU6050_ADDR, REG_CONFIG, &val, 1u) != 0u)
+    {
+        return 2u;
+    }
+
+    /* ---- 6. 陀螺量程 ±250°/s ---- */
+    val = 0x00u;
+    if (bsp_i2c1_write(MPU6050_ADDR, REG_GYRO_CONFIG, &val, 1u) != 0u)
+    {
+        return 2u;
+    }
+
+    /* ---- 7. 加速度量程 ±2g ---- */
+    val = 0x00u;
+    if (bsp_i2c1_write(MPU6050_ADDR, REG_ACCEL_CONFIG, &val, 1u) != 0u)
+    {
+        return 2u;
+    }
+
+    return 0u;
+}
+
+uint8_t bsp_mpu6050_read_raw(mpu6050_raw_t *raw)
+{
+    uint8_t buf[14];
+
+    if (raw == 0)
+    {
+        return 9u;
+    }
+
+    /* 一次突发读 14 字节：AX AY AZ TEMP GX GY GZ（大端） */
+    if (bsp_i2c1_read(MPU6050_ADDR, REG_ACCEL_XOUT_H, buf, 14u) != 0u)
+    {
+        return 1u;
+    }
+
+
+    raw->ax   = (int16_t)(((uint16_t)buf[0]  << 8) | buf[1]);
+    raw->ay   = (int16_t)(((uint16_t)buf[2]  << 8) | buf[3]);
+    raw->az   = (int16_t)(((uint16_t)buf[4]  << 8) | buf[5]);
+    raw->temp = (int16_t)(((uint16_t)buf[6]  << 8) | buf[7]);
+    raw->gx   = (int16_t)(((uint16_t)buf[8]  << 8) | buf[9]);
+    raw->gy   = (int16_t)(((uint16_t)buf[10] << 8) | buf[11]);
+    raw->gz   = (int16_t)(((uint16_t)buf[12] << 8) | buf[13]);
+
+    return 0u;
+}
+
+void bsp_mpu6050_accel_mg(const mpu6050_raw_t *raw, int16_t *ax_mg, int16_t *ay_mg, int16_t *az_mg)
+{
+    if (raw == 0)
+    {
+        return;
+    }
+
+    /* ±2g 时 16384 LSB = 1000mg -> mg = raw * 1000 / 16384 = raw / 16.384 */
+    if (ax_mg != 0)
+    {
+        *ax_mg = (int16_t)(((int32_t)raw->ax * 1000) / 16384);
+    }
+    if (ay_mg != 0)
+    {
+        *ay_mg = (int16_t)(((int32_t)raw->ay * 1000) / 16384);
+    }
+    if (az_mg != 0)
+    {
+        *az_mg = (int16_t)(((int32_t)raw->az * 1000) / 16384);
+    }
+}
+
+int16_t bsp_mpu6050_temp_d10(const mpu6050_raw_t *raw)
+{
+    if (raw == 0)
+    {
+        return 0;
+    }
+
+    /* T(℃) = temp/340 + 36.53 -> 0.1℃ = temp*10/340 + 365 */
+    return (int16_t)(((int32_t)raw->temp * 10) / 340 + 365);
+}

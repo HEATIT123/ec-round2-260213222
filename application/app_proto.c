@@ -109,8 +109,8 @@ static void proto_handle_target(const proto_frame_t *f)
         return;
     }
 
-    /* 故障态下拒绝运动指令 */
-    if (s_fault != 0u)
+    /* 故障态或 I2C 传感器失效时拒绝运动指令（协议 6 节：1 秒内停止运动） */
+    if ((s_fault != 0u) || ((s_status & PROTO_ST_I2C_FAIL) != 0u))
     {
         return;
     }

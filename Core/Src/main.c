@@ -29,6 +29,7 @@
 #include "app_selftest.h"
 #include "app_arm.h"
 #include "app_proto.h"
+#include "app_attitude.h"
 #include "bsp_usb_cdc.h"
 #include <stdio.h>
 /* USER CODE END Includes */
@@ -430,6 +431,23 @@ int main(void)
   bsp_usb_cdc_init();
   app_proto_init();
 
+  /* ---- T4：MPU6050 姿态检测 ---- */
+  {
+    uint8_t att_rc = app_attitude_init();
+#if (APP_ENABLE_UART != 0)
+    if (att_rc == 0u)
+    {
+      bsp_uart_puts("[T4] MPU6050 ok\r\n");
+    }
+    else
+    {
+      bsp_uart_puts("[T4] MPU6050 init failed, code=");
+      bsp_uart_put_u32(att_rc);
+      bsp_uart_puts("\r\n");
+    }
+#endif
+  }
+
   /* ---- 自检完成后四关节回中位并保持 ---- */
   (void)app_arm_set_angle(APP_ARM_JOINT_GRIPPER, 0);
   (void)app_arm_set_angle(APP_ARM_JOINT_FOREARM, 0);
@@ -458,6 +476,11 @@ int main(void)
 
     /* USER CODE BEGIN 3 */
     /* ---- T5a：协议层轮询（周期上报 0x10、超时检查）---- */
+    /* ---- T4：姿态采样，并把 pitch 与传感器状态送到协议层 ---- */
+    app_attitude_poll();
+    app_proto_set_pitch(app_attitude_get_pitch_d10());
+    app_proto_set_status_bit(4u, (app_attitude_is_valid() == 0u) ? 1u : 0u);
+
     app_proto_poll();
 
 #if (APP_TUNE_MODE != 0)
