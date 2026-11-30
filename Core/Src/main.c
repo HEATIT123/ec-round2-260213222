@@ -30,6 +30,7 @@
 #include "app_arm.h"
 #include "app_proto.h"
 #include "app_attitude.h"
+#include "app_motion.h"
 #include "bsp_usb_cdc.h"
 #include <stdio.h>
 /* USER CODE END Includes */
@@ -471,6 +472,9 @@ int main(void)
     /* USER CODE BEGIN 3 */
     /* ---- T5a：协议层轮询（周期上报 0x10、超时检查）---- */
     /* ---- T4：姿态采样，并把 pitch 与传感器状态送到协议层 ---- */
+    /* ---- T2：插补推进（200Hz）---- */
+    app_motion_poll();
+
     app_attitude_poll();
     app_proto_set_pitch(app_attitude_get_pitch_d10());
     app_proto_set_status_bit(4u, (app_attitude_is_valid() == 0u) ? 1u : 0u);

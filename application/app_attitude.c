@@ -57,24 +57,42 @@ volatile uint8_t  g_att_dbg_init;    /* bsp_mpu6050_init 的返回码 */
   *
   * 这里只输出 pitch，对应机械臂末端的俯仰。
   */
+/**
+  * @brief 安装方式
+  *
+  * 0 = 模块正面朝外（PCB 法线水平、垂直于转轴）：用 X 轴对竖直面的倾角
+  * 1 = 模块贴在连杆侧面（PCB 法线 ≈ 关节转轴）：用 PCB 平面内的重力分量
+  *
+  * 实测本机为方式 1：静止时重力主要落在 Y 轴，且反推的转轴 ≈ Z 轴。
+  */
+#define ATT_MOUNT_MODE   1
+
 static int16_t calc_pitch_d10(int16_t ax, int16_t ay, int16_t az)
 {
     float fx = (float)ax;
     float fy = (float)ay;
     float fz = (float)az;
-    float denom;
-    float pitch_rad;
     float pitch_deg;
 
-    denom = sqrtf(fy * fy + fz * fz);
-
-    if (denom < 1.0f)
+#if (ATT_MOUNT_MODE == 0)
     {
-        denom = 1.0f;
-    }
+        float denom = sqrtf(fy * fy + fz * fz);
 
-    pitch_rad = atan2f(fx, denom);
-    pitch_deg = pitch_rad * 57.29578f;
+        if (denom < 1.0f)
+        {
+            denom = 1.0f;
+        }
+
+        pitch_deg = atan2f(fx, denom) * 57.29578f;
+    }
+#else
+    {
+        /* 法线 ≈ 转轴：重力在 PCB 平面 XY 内的投影角即俯仰角
+         * 取 atan2(ax, ay)，使 Y 轴（沿连杆方向）为 0 度参考 */
+        pitch_deg = atan2f(fx, fy) * 57.29578f;
+    }
+    (void)fz;
+#endif
 
     return (int16_t)(pitch_deg * 10.0f);
 }

@@ -55,6 +55,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
 application/app_arm.c
 bsp/bsp_usb_cdc.c
 application/app_attitude.c
+application/app_motion.c
 bsp/bsp_mpu6050.c
 bsp/bsp_i2c.c
 application/app_proto.c

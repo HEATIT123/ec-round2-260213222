@@ -7,6 +7,7 @@
 #include "app_proto.h"
 #include "protocol.h"
 #include "app_arm.h"
+#include "app_motion.h"
 #include "bsp_usb_cdc.h"
 
 #include "stm32f1xx_hal.h"
@@ -115,9 +116,16 @@ static void proto_handle_target(const proto_frame_t *f)
         return;
     }
 
-    for (j = 0u; j < 4u; j++)
     {
-        clamped |= app_arm_set_angle(k_proto_to_joint[j], tgt.q_tgt[j]);
+        int16_t tgt_arm[APP_MOTION_AXES];
+
+        for (j = 0u; j < 4u; j++)
+        {
+            tgt_arm[k_proto_to_joint[j]] = tgt.q_tgt[j];
+        }
+
+        /* 交给插补器：按 duration/profile 做梯形或 S 曲线规划 */
+        (void)app_motion_start(tgt_arm, tgt.duration_ms, tgt.profile);
     }
 
     /* 越限时保持钳位标志可见（T3 的钳位记录不清除） */
