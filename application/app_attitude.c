@@ -65,37 +65,39 @@ volatile uint8_t  g_att_dbg_init;    /* bsp_mpu6050_init 的返回码 */
   *
   * 实测本机为方式 1：静止时重力主要落在 Y 轴，且反推的转轴 ≈ Z 轴。
   */
-#define ATT_MOUNT_MODE   1
+/* 参考重力向量（回零姿态时记录），安装方向无关 */
+static float s_ref[3] = { 0.0f, 0.0f, 0.0f };
+static uint8_t s_ref_ok = 0u;
+static uint32_t s_boot_tick = 0u;
 
 static int16_t calc_pitch_d10(int16_t ax, int16_t ay, int16_t az)
 {
-    float fx = (float)ax;
-    float fy = (float)ay;
-    float fz = (float)az;
-    float pitch_deg;
+    float gx = (float)ax, gy = (float)ay, gz = (float)az;
+    float n = sqrtf(gx*gx + gy*gy + gz*gz);
+    float dot, ang;
 
-#if (ATT_MOUNT_MODE == 0)
+    if (n < 500.0f) { return 0; }
+    gx /= n; gy /= n; gz /= n;
+
+    if ((s_ref_ok == 0u) && ((uint32_t)(HAL_GetTick() - s_boot_tick) > 1200u))
     {
-        float denom = sqrtf(fy * fy + fz * fz);
-
-        if (denom < 1.0f)
-        {
-            denom = 1.0f;
-        }
-
-        pitch_deg = atan2f(fx, denom) * 57.29578f;
+        s_ref[0] = gx; s_ref[1] = gy; s_ref[2] = gz;
+        s_ref_ok = 1u;
+        return 0;
     }
-#else
-    {
-        /* 法线 ≈ 转轴：重力在 PCB 平面 XY 内的投影角即俯仰角
-         * 取 atan2(ax, ay)，使 Y 轴（沿连杆方向）为 0 度参考 */
-        pitch_deg = atan2f(fx, fy) * 57.29578f;
-    }
-    (void)fz;
-#endif
 
-    return (int16_t)(pitch_deg * 10.0f);
+    dot = gx*s_ref[0] + gy*s_ref[1] + gz*s_ref[2];
+    if (dot > 1.0f)  { dot = 1.0f; }
+    if (dot < -1.0f) { dot = -1.0f; }
+
+    ang = acosf(dot) * 57.29578f;
+
+    /* 符号：用当前向量相对参考在 X 方向的变化判断 */
+    if ((gx - s_ref[0]) < 0.0f) { ang = -ang; }
+
+    return (int16_t)(ang * 10.0f);
 }
+
 
 /* -------------------------------------------------------------------------- */
 /* 公开接口                                                                   */
@@ -109,6 +111,8 @@ uint8_t app_attitude_init(void)
     s_fail_count = 0u;
     s_pitch_d10  = 0;
     s_last_tick  = HAL_GetTick();
+    s_boot_tick  = s_last_tick;
+    s_ref_ok     = 0u;
 
     /* I2C1 底层初始化（400kHz） */
     bsp_i2c1_init();
@@ -226,3 +230,4 @@ void app_attitude_get_raw(int16_t *ax_mg, int16_t *ay_mg, int16_t *az_mg,
     if (gz_dps10 != 0) { *gz_dps10 = s_gz_dps10; }
     if (temp_d10 != 0) { *temp_d10 = s_temp_d10; }
 }
+
