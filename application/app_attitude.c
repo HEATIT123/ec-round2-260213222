@@ -68,6 +68,9 @@ volatile uint8_t  g_att_dbg_init;    /* bsp_mpu6050_init 的返回码 */
 /* 参考重力向量（回零姿态时记录），安装方向无关 */
 static float s_ref[3] = { 0.0f, 0.0f, 0.0f };
 static uint8_t s_ref_ok = 0u;
+
+/* 倾角微调（0.1 度）：补偿标定时手臂未完全竖直的系统偏差 */
+#define ATT_PITCH_TRIM_D10   (-30)
 static uint32_t s_boot_tick = 0u;
 
 static int16_t calc_pitch_d10(int16_t ax, int16_t ay, int16_t az)
@@ -79,7 +82,7 @@ static int16_t calc_pitch_d10(int16_t ax, int16_t ay, int16_t az)
     if (n < 500.0f) { return 0; }
     gx /= n; gy /= n; gz /= n;
 
-    if ((s_ref_ok == 0u) && ((uint32_t)(HAL_GetTick() - s_boot_tick) > 1200u))
+    if (s_ref_ok == 0u)
     {
         s_ref[0] = gx; s_ref[1] = gy; s_ref[2] = gz;
         s_ref_ok = 1u;
@@ -93,9 +96,9 @@ static int16_t calc_pitch_d10(int16_t ax, int16_t ay, int16_t az)
     ang = acosf(dot) * 57.29578f;
 
     /* 符号：用当前向量相对参考在 X 方向的变化判断 */
-    if ((gx - s_ref[0]) < 0.0f) { ang = -ang; }
+    if ((gx - s_ref[0]) > 0.0f) { ang = -ang; }
 
-    return (int16_t)(ang * 10.0f);
+    return (int16_t)((ang * 10.0f) + (float)ATT_PITCH_TRIM_D10);
 }
 
 
@@ -196,6 +199,36 @@ void app_attitude_poll(void)
     /* 一阶低通：y = (w*y_prev + (100-w)*x) / 100 */
     s_pitch_d10 = (int16_t)(((int32_t)PITCH_FILTER_WEIGHT * s_pitch_d10 +
                              (int32_t)(100 - PITCH_FILTER_WEIGHT) * pitch_now) / 100);
+}
+
+void app_attitude_zero_calibrate(void)
+{
+    mpu6050_raw_t raw;
+    int16_t ax, ay, az;
+    float gx, gy, gz, n;
+
+    if (bsp_mpu6050_read_raw(&raw) != 0u)
+    {
+        return;
+    }
+
+    bsp_mpu6050_accel_mg(&raw, &ax, &ay, &az);
+
+    gx = (float)ax; gy = (float)ay; gz = (float)az;
+    n  = sqrtf(gx*gx + gy*gy + gz*gz);
+
+    if (n < 500.0f)
+    {
+        return;
+    }
+
+
+    s_ref[0] = gx / n;
+    s_ref[1] = gy / n;
+    s_ref[2] = gz / n;
+    s_ref_ok = 1u;
+
+    s_pitch_d10 = 0;
 }
 
 int16_t app_attitude_get_pitch_d10(void)

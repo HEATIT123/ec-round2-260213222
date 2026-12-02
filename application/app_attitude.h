@@ -52,6 +52,14 @@ uint8_t app_attitude_is_valid(void);
 uint16_t app_attitude_get_fail_count(void);
 
 /**
+  * @brief 把当前重力向量记为参考（零点标定）
+  *
+  * 调用后立即把 pitch 归零，后续读数都相对这个姿态。
+  * 用于"手臂竖直时标定零点"。
+  */
+void app_attitude_zero_calibrate(void);
+
+/**
   * @brief 最近一次原始数据（调试上报用）
   */
 void app_attitude_get_raw(int16_t *ax_mg, int16_t *ay_mg, int16_t *az_mg,

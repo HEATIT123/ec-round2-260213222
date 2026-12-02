@@ -8,6 +8,7 @@
 #include "protocol.h"
 #include "app_arm.h"
 #include "app_motion.h"
+#include "app_attitude.h"
 #include "bsp_usb_cdc.h"
 
 #include "stm32f1xx_hal.h"
@@ -163,6 +164,11 @@ static void proto_handle_mode(const proto_frame_t *f)
             s_mode = 2u;
             app_arm_init();          /* 重新回零 */
             s_mode = 0u;
+            break;
+
+        case 4u:
+            /* 扩展：标定姿态零点（手臂竖直时触发，把当前重力向量记为参考） */
+            app_attitude_zero_calibrate();
             break;
 
         case PROTO_MODE_CLEAR:
