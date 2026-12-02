@@ -477,7 +477,18 @@ int main(void)
 
     app_attitude_poll();
     app_proto_set_pitch(app_attitude_get_pitch_d10());
-    app_proto_set_status_bit(4u, (app_attitude_is_valid() == 0u) ? 1u : 0u);
+    {
+        uint8_t att_bad = (app_attitude_is_valid() == 0u) ? 1u : 0u;
+
+        /* 协议 6 节：I2C 读失败 -> 1 秒内停止运动，置位 bit4 与 bit2 */
+        app_proto_set_status_bit(4u, att_bad);
+        app_proto_set_status_bit(2u, att_bad);
+
+        if (att_bad != 0u)
+        {
+            app_motion_stop();
+        }
+    }
 
     app_proto_poll();
 

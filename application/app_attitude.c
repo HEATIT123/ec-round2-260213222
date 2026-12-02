@@ -38,6 +38,7 @@ static uint16_t s_fail_count;
 
 /** 上次采样时刻 */
 static uint32_t s_last_tick;
+static uint32_t s_retry_tick = 0u;
 
 /* ---- 调试用（可从 RAM 直接读取） ---- */
 volatile uint8_t  g_att_dbg_probe;   /* probe 0x68 的返回：0=有应答 */
@@ -168,6 +169,18 @@ void app_attitude_poll(void)
 
     if (s_inited == 0u)
     {
+        /* 初始化失败（例如上电时传感器未接）——每秒重试一次，
+         * 支持运行中重新接入后自动恢复 */
+        if ((uint32_t)(now - s_retry_tick) >= 1000u)
+        {
+            s_retry_tick = now;
+
+            if (bsp_mpu6050_init() == 0u)
+            {
+                s_inited     = 1u;
+                s_fail_count = 0u;
+            }
+        }
         return;
     }
 
@@ -180,9 +193,31 @@ void app_attitude_poll(void)
         return;
     }
 
-    s_fail_count = 0u;
-
     bsp_mpu6050_accel_mg(&raw, &ax, &ay, &az);
+
+    /* ---- 数据合理性校验 ----
+     *
+     * 断线时（例如拔掉 SDA），总线可能被悬空电平误判为 ACK，
+     * 读回全 0 或全 1 的垃圾数据，仅靠 I2C 返回码无法识别。
+     *
+     * 静止或运动时，合加速度都应接近 1g（约 1000mg）。
+     * 偏离过大即判定为传感器失效。
+     */
+    {
+        int32_t mag_sq = (int32_t)ax * ax + (int32_t)ay * ay + (int32_t)az * az;
+
+        /* 0.3g^2 = 90000，2.0g^2 = 4000000 */
+        if ((mag_sq < 90000) || (mag_sq > 4000000))
+        {
+            if (s_fail_count < 0xFFFFu)
+            {
+                s_fail_count++;
+            }
+            return;
+        }
+    }
+
+    s_fail_count = 0u;
 
     s_ax_mg = ax;
     s_ay_mg = ay;
