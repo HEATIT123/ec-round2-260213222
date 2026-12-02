@@ -124,7 +124,8 @@ TIM_HandleTypeDef htim2;
 UART_HandleTypeDef huart1;
 
 /* USER CODE BEGIN PV */
-static uint16_t s_key_light  = 0u;   /* 按键反馈计时：>0 时 LED 常亮 */
+static uint16_t s_key_light  = 0u;   /* 扫掠模式下的按键反馈计数 */
+static uint32_t s_key_until  = 0u;   /* 空闲模式下 LED 常亮的截止时刻（tick） */
 
 #if (APP_SERVO_SWEEP != 0)
 static int16_t  s_sweep_angle_d10 __attribute__((unused)) = 0;    /* 扫掠当前角度（0.1 度） */
@@ -641,7 +642,12 @@ int main(void)
       static uint32_t s_led_tick = 0u;
       uint32_t        now_tick   = HAL_GetTick();
 
-      if ((uint32_t)(now_tick - s_led_tick) >= 500u)
+      if ((int32_t)(s_key_until - now_tick) > 0)
+      {
+        /* 按键反馈：常亮 3 秒，最容易辨认 */
+        bsp_led_on();
+      }
+      else if ((uint32_t)(now_tick - s_led_tick) >= 500u)
       {
         s_led_tick = now_tick;
         bsp_led_toggle();
@@ -653,6 +659,7 @@ int main(void)
     if (bsp_key_pressed() != 0u)
     {
       s_key_light = 900u;   /* 约 1 秒（900 次 × 约 1.1ms @ 72MHz） */
+      s_key_until = HAL_GetTick() + 3000u;   /* 空闲模式：常亮 3 秒 */
       bsp_led_on();
 #if (APP_ENABLE_UART != 0)
       bsp_uart_puts("[KEY] pressed\r\n");

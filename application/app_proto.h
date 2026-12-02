@@ -20,8 +20,8 @@
 extern "C" {
 #endif
 
-/** 状态上报周期（毫秒）。25ms = 40Hz，落在协议要求的 20~50Hz 内 */
-#define APP_PROTO_REPORT_PERIOD_MS   25u
+/** 状态上报周期（毫秒）。20ms = 50Hz，协议要求 20~50Hz 的上限，界面更流畅 */
+#define APP_PROTO_REPORT_PERIOD_MS   20u
 
 /** 指令超时（毫秒）。协议要求连续 3 秒未收到 0x20 则置位 */
 #define APP_PROTO_CMD_TIMEOUT_MS     3000u
