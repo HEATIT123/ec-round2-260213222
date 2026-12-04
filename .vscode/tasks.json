@@ -1,0 +1,36 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "configure",
+            "type": "shell",
+            "command": "cmake",
+            "args": ["--preset", "Debug"],
+            "problemMatcher": []
+        },
+        {
+            "label": "build",
+            "type": "shell",
+            "command": "cmake",
+            "args": ["--build", "--preset", "Debug"],
+            "problemMatcher": ["$gcc"],
+            "group": { "kind": "build", "isDefault": true },
+            "dependsOn": "configure"
+        },
+        {
+            "label": "flash",
+            "type": "shell",
+            "command": "pyocd",
+            "args": ["flash", "-t", "stm32f103c8", "${workspaceFolder}/build/Debug/arm1.elf"],
+            "problemMatcher": [],
+            "dependsOn": "build"
+        },
+        {
+            "label": "clean",
+            "type": "shell",
+            "command": "cmake",
+            "args": ["--build", "--preset", "Debug", "--target", "clean"],
+            "problemMatcher": []
+        }
+    ]
+}

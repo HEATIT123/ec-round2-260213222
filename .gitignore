@@ -12,7 +12,10 @@ build/
 *.su
 
 # 编辑器 / IDE
-.vscode/
+.vscode/*
+!.vscode/
+!.vscode/*.json
+!.vscode/README.md
 .idea/
 *.swp
 *~
