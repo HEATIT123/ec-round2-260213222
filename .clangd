@@ -1,0 +1,8 @@
+CompileFlags:
+  CompilationDatabase: build/Debug
+  Add:
+    - -DUSE_HAL_DRIVER
+    - -DSTM32F103xB
+Diagnostics:
+  Suppress:
+    - unused-parameter
